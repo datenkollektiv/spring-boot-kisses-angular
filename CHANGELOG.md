@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Add Gradle dependency locking (`lockAllConfigurations()`) and a committed `gradle.lockfile`, so OSV-Scanner can scan the Java compile, runtime and test classpaths, including everything the Spring Boot BOM manages and all transitives. Refresh it with the new `just lock` recipe after any Java dependency change; a stale lockfile fails the build.
 - Add a Spring Boot smoke test for `/server/version`.
 - Add a dedicated `printVersion` Gradle task so CI can read the project version without grepping `gradlew properties` output.
 - Add a frontend unit test suite using Vitest via the `@angular/build:unit-test` builder (Node + jsdom), covering `AppVersionService` (happy path, no-retry-on-`4xx`, retry-on-`5xx`) and `AppVersionComponent` (loading, loaded, and error states). Run with `just test-ui` / `just test-all` (or `./gradlew ngTest`); wired into Gradle `check` so `./gradlew build` runs it alongside the JUnit smoke test.

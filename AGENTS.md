@@ -41,6 +41,7 @@ just test-ui    # frontend Vitest tests only
 just test-all   # both suites
 just npm-audit  # npm --omit=dev vulnerability scan
 just owasp      # OWASP dependency-check (Java CVE scan)
+just lock       # refresh gradle.lockfile after any Java dependency change
 ```
 
 `./gradlew clean build` is the verification gate: it runs `AppVersionControllerSmokeTest`
@@ -62,6 +63,14 @@ just owasp      # OWASP dependency-check (Java CVE scan)
   advisories are transitive through `@angular/build` and never ship. Never run
   `npm audit fix --force` — it has proposed destructive Angular toolchain downgrades.
 - **TypeScript moves in lockstep with the Angular major** (Angular 22 requires TS `>=6.0 <6.1`).
+- **Gradle dependency locking:** `dependencyLocking { lockAllConfigurations() }` writes every
+  resolvable project configuration to the committed `gradle.lockfile` (buildscript/plugin
+  classpath is not locked). It exists so OSV-Scanner can see the JVM classpath. Default lock
+  mode: any change to a resolved version (Spring Boot or dependency-management plugin bump,
+  `junit-bom`, the `dependencies` block) fails resolution until `just lock` rewrites the file.
+  Each lockfile line names its configurations — a line with `runtimeClasspath` ships in the JAR;
+  any other line (compile-only annotations, `test*`-only) does not.
+  OSV-Scanner drops that list, so scope must be read from the lockfile, not from OSV output.
 - **GitHub Actions are pinned to full-length commit SHAs**, with the release as a trailing
   comment (`uses: actions/checkout@d23441a… # v6.1.0`) — no floating tags, and no exemption
   for GitHub-owned `actions/*`. This follows GitHub's [security hardening guide][gh-harden]:
@@ -117,7 +126,8 @@ Content here...
 
 ## Important Files
 
-- `build.gradle` — build orchestration, Gradle plugins, Node pin, Jib, OWASP config
+- `build.gradle` — build orchestration, Gradle plugins, Node pin, Jib, OWASP config, dependency locking
+- `gradle.lockfile` — generated Java dependency lock state (refresh with `just lock`, never hand-edit)
 - `angular.json` — Angular builder and `test` (Vitest) target config
 - `justfile` — task runner (canonical command set)
 - `src/app/appVersion.service.ts`, `src/app/appVersion.component.ts` — the entire frontend behaviour
