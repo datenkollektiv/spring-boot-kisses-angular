@@ -24,6 +24,15 @@ repositories {
     mavenCentral()
 }
 
+// Locks every resolvable project configuration (compile, runtime, productionRuntime,
+// test classpaths; empty ones land on the `empty=` line) into gradle.lockfile, which
+// OSV-Scanner reads. The buildscript/plugin classpath is deliberately not locked.
+// Default lock mode: a version change without a refresh fails resolution.
+// Refresh after any Java dependency change with `just lock`.
+dependencyLocking {
+    lockAllConfigurations()
+}
+
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21)

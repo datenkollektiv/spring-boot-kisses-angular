@@ -97,6 +97,10 @@ npm-audit-fix:
 owasp:
     ./scripts/owasp-check.sh
 
+# Refresh gradle.lockfile after any Java dependency change (Spring Boot, junit-bom, dependencies block)
+lock:
+    ./gradlew dependencies --write-locks
+
 # Clean build outputs
 clean:
     ./gradlew clean

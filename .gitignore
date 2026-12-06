@@ -9,3 +9,12 @@ build/
 .idea
 node_modules/
 /src/generated/resources
+
+CLAUDE.md
+MEMORY.md
+docs/project-lore.md
+.claude/
+archive/
+audit/
+security/
+tmp/

@@ -46,6 +46,19 @@ Node.js 24.x is downloaded by Gradle -- no local Node installation required.
 Authoritative versions live in `build.gradle` (plugins block).
 To bump Spring Boot, update the `org.springframework.boot` plugin version in `build.gradle` (currently `4.1.2`).
 
+**Standing post-step:** `gradle.lockfile` pins every resolved Java version (Gradle dependency locking, default mode).
+After any change that moves a resolved version — the Spring Boot or `io.spring.dependency-management` plugin, `junit-bom`, or the `dependencies` block — refresh it, review the diff, and rebuild.
+
+```sh
+just lock      # ./gradlew dependencies --write-locks
+git diff gradle.lockfile
+just ci
+```
+
+Forgetting the refresh fails dependency resolution at the first compile task (`compileJava` for a Spring Boot bump, `compileTestJava` for `junit-bom`), so `./gradlew build`, `just ci`, and the push/PR workflow all go red until the lockfile is rewritten.
+The error reads `Did not resolve 'org.junit:junit-bom:6.1.0' which has been forced / substituted to a different version: '6.1.3'`, one line per moved module.
+Never hand-edit `gradle.lockfile`; it is generated output.
+
 ### Node.js / Angular
 
 Node.js version is pinned in `build.gradle` under the `node` block (currently `24.22.2`).
@@ -138,6 +151,15 @@ JavaScript dependencies are excluded via `nodeAuditEnabled = false` and `nodeEna
 
 False positives are suppressed in `owasp-suppressions.xml` with a `<notes>` justification.
 
+### OSV-Scanner input (`gradle.lockfile`)
+
+An external detection pipeline runs OSV-Scanner over this repo and expects both `package-lock.json` and `gradle.lockfile`; a missing lockfile fails its run.
+`gradle.lockfile` covers the compile, runtime, production-runtime and test classpaths; the buildscript/plugin classpath is deliberately not locked.
+Each line lists the configurations that resolve that module.
+A line with `runtimeClasspath` ships in the JAR; any other line (compile-only annotation jars, `test*`-only) does not.
+OSV-Scanner discards that list and reports Gradle packages without scope, so read the scope from the lockfile.
+Renovate does not read `gradle.lockfile` in lookup mode; its Gradle updates still come from `build.gradle` and the wrapper.
+
 ### Acting on results
 
 - Review each advisory in the output.
@@ -215,13 +237,14 @@ Two workflows are configured in `.github/workflows/`:
 - [ ] Run `./gradlew clean build` and verify the build succeeds.
 - [ ] Run `./gradlew npmAudit` and address any findings.
 - [ ] Run `./gradlew dependencyCheckAnalyze` and review CVE findings.
+- [ ] Run `just lock` and confirm `git diff --exit-code gradle.lockfile` reports no change; missing, extra or changed entries already fail the build, so a diff means a configuration had no lock state yet (e.g. added by a new plugin) — review and commit it.
 - [ ] Check for Gradle plugin updates (review links in `build.gradle`).
 - [ ] Check for Node.js patch releases and update `build.gradle` if needed.
 - [ ] Verify GitHub Actions workflows are passing.
 
 ### Quarterly
 
-- [ ] Bump Spring Boot to the latest patch release.
+- [ ] Bump Spring Boot to the latest patch release, then refresh the lockfile (`just lock`) and review its diff.
 - [ ] Update Angular and npm dependencies (`./gradlew ngUpdate` or manual `package.json` edits).
 - [ ] Run a full build and test cycle (`./gradlew clean build`).
 - [ ] Verify the nightly build artifact version in `gradle-nightly-build-actions.yml` is up to date.
