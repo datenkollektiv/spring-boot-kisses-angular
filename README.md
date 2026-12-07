@@ -2,7 +2,7 @@
 
 # Spring Boot kisses Angular
 
-> Update: The project has been migrated to Spring Boot 4.1.x, Java 21, and Angular 22.
+> Update: The project has been migrated to Spring Boot 4.2.x, Java 21, and Angular 22.
 
 > Note: Parts of this project were developed and maintained with the assistance of AI tools.
 > All generated code has been reviewed and curated by the maintainer.

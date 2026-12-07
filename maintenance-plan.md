@@ -44,10 +44,10 @@ Node.js 24.x is downloaded by Gradle -- no local Node installation required.
 ### Java / Spring Boot
 
 Authoritative versions live in `build.gradle` (plugins block).
-To bump Spring Boot, update the `org.springframework.boot` plugin version in `build.gradle` (currently `4.1.2`).
+To bump Spring Boot, update the `org.springframework.boot` plugin version in `build.gradle` (currently `4.2.0`).
 
 **Standing post-step:** `gradle.lockfile` pins every resolved Java version (Gradle dependency locking, default mode).
-After any change that moves a resolved version — the Spring Boot or `io.spring.dependency-management` plugin, `junit-bom`, or the `dependencies` block — refresh it, review the diff, and rebuild.
+After any change that moves a resolved version — the Spring Boot or `io.spring.dependency-management` plugin, or the `dependencies` block — refresh it, review the diff, and rebuild.
 
 ```sh
 just lock      # ./gradlew dependencies --write-locks
@@ -55,13 +55,14 @@ git diff gradle.lockfile
 just ci
 ```
 
-Forgetting the refresh fails dependency resolution at the first compile task (`compileJava` for a Spring Boot bump, `compileTestJava` for `junit-bom`), so `./gradlew build`, `just ci`, and the push/PR workflow all go red until the lockfile is rewritten.
-The error reads `Did not resolve 'org.junit:junit-bom:6.1.0' which has been forced / substituted to a different version: '6.1.3'`, one line per moved module.
+Forgetting the refresh fails dependency resolution at the first compile task (`compileJava` for a Spring Boot bump, `compileTestJava` for a test-only module), so `./gradlew build`, `just ci`, and the push/PR workflow all go red until the lockfile is rewritten.
+The error reads `Did not resolve '<group>:<module>:<old>' which has been forced / substituted to a different version: '<new>'`, one line per moved module.
+JUnit has no pin of its own: the io.spring.dependency-management plugin enforces Boot's managed version, and a `platform('org.junit:junit-bom:…')` pin is silently overridden (removed 2026-12-07).
 Never hand-edit `gradle.lockfile`; it is generated output.
 
 ### Node.js / Angular
 
-Node.js version is pinned in `build.gradle` under the `node` block (currently `24.22.2`).
+Node.js version is pinned in `build.gradle` under the `node` block (currently `24.23.0`).
 Angular is built through Gradle's `ngBuild` task using `@angular/cli`.
 
 To update Angular dependencies:
@@ -76,20 +77,21 @@ Note that within a patch train, `@angular/core` may release patches ahead of `@a
 Angular pins the TypeScript range tightly (Angular 22 requires TypeScript `>=6.0 <6.1`), so TypeScript must move in lockstep with the Angular major — bump `typescript` in `package.json` as part of the same upgrade.
 The build is `@angular/build:application` (esbuild/Vite); there is no `@angular-devkit/build-angular` dependency.
 
-After any Angular update, run a full build to verify.
+After a coordinated Angular bump, re-resolve the lockfile from scratch with `just npm-relock` (ends `npm-relock: ok`) — it deletes `package-lock.json` and `node_modules` and clears the phantom `ERESOLVE` described in `docs/project-lore.md`.
+Then run a full build to verify.
 
 ### Gradle
 
 Check the wrapper version against the latest release at `https://gradle.org/releases/`.
 
 ```sh
-./gradlew wrapper --gradle-version <new-version>
+just gradle-wrapper <new-version>   # ends with: gradle-wrapper: <new-version>, retries=3
 ```
 
-Run it **twice** — the first invocation updates `gradle-wrapper.properties`, the second regenerates the `gradlew` / `gradlew.bat` scripts.
+The recipe runs `./gradlew wrapper --gradle-version <new-version>` **twice** — the first invocation updates `gradle-wrapper.properties`, the second regenerates the `gradlew` / `gradlew.bat` scripts.
 
-**Standing post-step:** the wrapper task rewrites `retries=0` in `gradle-wrapper.properties` on every regeneration (a Gradle 9.5+ default).
-Restore the project's chosen `retries=3` after every wrapper bump, otherwise the distribution download fails fast on transient CI network errors.
+It also handles the standing post-step: the wrapper task rewrites `retries=0` in `gradle-wrapper.properties` on every regeneration (a Gradle 9.5+ default), and the recipe restores the project's chosen `retries=3`, failing loudly if it cannot.
+Without it the distribution download fails fast on transient CI network errors.
 Leave the regenerated `gradlew` / `gradlew.bat` churn as-is — it is canonical output, and reverting it diverges from the official scripts.
 
 Then rebuild to verify compatibility.
@@ -101,11 +103,11 @@ Review each link and bump the version number as needed:
 
 | Plugin                            | Current Version | Version Page                                                      |
 |-----------------------------------|-----------------|-------------------------------------------------------------------|
-| `org.springframework.boot`        | 4.1.2           | https://plugins.gradle.org/plugin/org.springframework.boot        |
+| `org.springframework.boot`        | 4.2.0           | https://plugins.gradle.org/plugin/org.springframework.boot        |
 | `io.spring.dependency-management` | 1.1.7           | https://plugins.gradle.org/plugin/io.spring.dependency-management |
 | `com.github.node-gradle.node`     | 7.1.0           | https://plugins.gradle.org/plugin/com.github.node-gradle.node     |
-| `com.google.cloud.tools.jib`      | 3.5.4           | https://plugins.gradle.org/plugin/com.google.cloud.tools.jib      |
-| `org.owasp.dependencycheck`       | 12.2.2          | https://plugins.gradle.org/plugin/org.owasp.dependencycheck       |
+| `com.google.cloud.tools.jib`      | 3.5.5           | https://plugins.gradle.org/plugin/com.google.cloud.tools.jib      |
+| `org.owasp.dependencycheck`       | 13.0.0          | https://plugins.gradle.org/plugin/org.owasp.dependencycheck       |
 
 ### npm audit
 
@@ -142,12 +144,31 @@ When a future Angular bump is applied, run a non-breaking `./gradlew npmAuditFix
 
 ### OWASP Dependency Check
 
-Scans **Java runtime classpath** only.
+Scans the **Java production runtime classpath** (`productionRuntimeClasspath`, exactly what ships in the boot JAR) only.
+Never point `scanConfigurations` at `runtimeClasspath`: it extends Spring Boot's `testAndDevelopmentOnly`, so the plugin treats it as a test configuration and scans 0 dependencies while still reporting `Found 0 vulnerabilities`.
+`scripts/owasp-check.sh` therefore fails when the scan covers 0 dependencies, always reruns the task (`--rerun`), and counts only unsuppressed CVEs from the JSON report in `build/reports/dependency-check/`.
 JavaScript dependencies are excluded via `nodeAuditEnabled = false` and `nodeEnabled = false` in the analyzers block (covered by npm audit).
 
 ```sh
-./gradlew dependencyCheckAnalyze
+just owasp          # ends with: Dependencies scanned: <n>, Suppressed CVEs: <n>, Unique CVEs: 0
+just secrets-edit   # one-time: put NVD_API_KEY into shared-secrets/secrets.env
 ```
+
+`just owasp` takes `NVD_API_KEY` from the environment, otherwise from the SOPS-encrypted, git-ignored `shared-secrets/secrets.env` (via `sops exec-env`); `scripts/owasp-check.sh` refuses to run without a key, because the unauthenticated NVD feed is throttled to the point of being unusable.
+
+`.sops.yaml` is git-ignored like the secrets (the repository is public), so a fresh clone needs it recreated at the project root before the first `just secrets-edit`:
+
+```yaml
+creation_rules:
+  - path_regex: (^|/)shared-secrets/.*\.(env|json)$
+    key_groups:
+      - age:
+          - age1x782p62vk6uynusgm2wx8aawvetnvgk2gtng5c59eqw8mypdffnql2dguk
+```
+
+Add further team recipients to the `age` list, then run `sops updatekeys shared-secrets/secrets.env`.
+
+The Sonatype OSS Index analyzer is disabled (`ossIndex { enabled = false }`) because it now requires a Sonatype Guide token; to enable it, add the token to `shared-secrets/secrets.env` and wire it into the `analyzers.ossIndex` block.
 
 False positives are suppressed in `owasp-suppressions.xml` with a `<notes>` justification.
 
@@ -236,8 +257,8 @@ Two workflows are configured in `.github/workflows/`:
 
 - [ ] Run `./gradlew clean build` and verify the build succeeds.
 - [ ] Run `./gradlew npmAudit` and address any findings.
-- [ ] Run `./gradlew dependencyCheckAnalyze` and review CVE findings.
-- [ ] Run `just lock` and confirm `git diff --exit-code gradle.lockfile` reports no change; missing, extra or changed entries already fail the build, so a diff means a configuration had no lock state yet (e.g. added by a new plugin) — review and commit it.
+- [ ] Run `just owasp` and review CVE findings.
+- [ ] Run `just lock-check` (ends `lock-check: ok`); missing, extra or changed entries already fail the build, so a `FAIL: gradle.lockfile drifted` means a configuration had no lock state yet (e.g. added by a new plugin) — run `just lock`, review and commit it.
 - [ ] Check for Gradle plugin updates (review links in `build.gradle`).
 - [ ] Check for Node.js patch releases and update `build.gradle` if needed.
 - [ ] Verify GitHub Actions workflows are passing.
@@ -255,7 +276,7 @@ Two workflows are configured in `.github/workflows/`:
 
 ## Maintenance Protocol
 
-Each maintenance cycle produces files in the `audit/` directory:
+Each maintenance cycle produces files in the git-ignored `var/audit/` directory:
 1. `YYYY-MM-DD-<cadence>-audit.md` — read-only assessment
 2. `YYYY-MM-DD-<cadence>-plan.md` — executable plan of changes
 3. `YYYY-MM-DD-<cadence>-maintenance.md` — record of what was applied
@@ -266,4 +287,4 @@ Separating audit from maintenance provides a clear before/after picture, makes i
 
 ### Existing protocols
 
-Protocols are stored in the `audit/` directory at the project root.
+Protocols are stored in `var/audit/` (machine-local, git-ignored); older cycles' records moved there from the former top-level `audit/` on 2026-12-07.

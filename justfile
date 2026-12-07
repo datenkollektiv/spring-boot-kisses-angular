@@ -4,6 +4,9 @@ set dotenv-load := false
 
 app_url := "http://localhost:8080/app/index.html"
 
+# SOPS-encrypted dotenv secrets (git-ignored, like the machine-local .sops.yaml; see maintenance-plan.md): NVD_API_KEY for `just owasp`.
+secrets_env := justfile_directory() / "shared-secrets/secrets.env"
+
 # List available recipes
 default:
     @just --list
@@ -93,13 +96,65 @@ npm-audit:
 npm-audit-fix:
     ./gradlew npmAuditFix
 
-# Run OWASP dependency-check (Java CVE scan)
+# Run OWASP dependency-check (Java CVE scan); NVD_API_KEY from the environment, else from the SOPS secrets file
 owasp:
-    ./scripts/owasp-check.sh
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -n "${NVD_API_KEY:-}" ]; then
+        exec ./scripts/owasp-check.sh
+    fi
+    [ -f "{{ secrets_env }}" ] || { echo "FAIL: {{ secrets_env }} missing — create it: just secrets-edit"; exit 1; }
+    exec sops exec-env "{{ secrets_env }}" ./scripts/owasp-check.sh
 
-# Refresh gradle.lockfile after any Java dependency change (Spring Boot, junit-bom, dependencies block)
+# Edit the SOPS-encrypted secrets (NVD_API_KEY for `just owasp`) in $EDITOR; creates the file on first use
+secrets-edit:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p "$(dirname "{{ secrets_env }}")"
+    rc=0
+    sops "{{ secrets_env }}" || rc=$?
+    # 200 is sops' "file has not been modified", not an error
+    if [ "$rc" -eq 200 ]; then
+        exit 0
+    fi
+    exit "$rc"
+
+# Refresh gradle.lockfile after any Java dependency change (Spring Boot, dependencies block)
 lock:
     ./gradlew dependencies --write-locks
+    @git --no-pager diff --stat -- gradle.lockfile
+    @echo "lock: refreshed"
+
+# Fail if gradle.lockfile differs from what the build resolves (read-only: restores the file on drift)
+lock-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    before="$(mktemp)"
+    ok=0
+    trap '[ "$ok" = 1 ] || cp "$before" gradle.lockfile; rm -f "$before"' EXIT
+    cp gradle.lockfile "$before"
+    ./gradlew -q dependencies --write-locks > /dev/null
+    if ! cmp -s "$before" gradle.lockfile; then
+        diff "$before" gradle.lockfile | head -20 || true
+        echo "FAIL: gradle.lockfile drifted — run: just lock"
+        exit 1
+    fi
+    ok=1
+    echo "lock-check: ok"
+
+# Bump the Gradle wrapper (run twice: properties, then scripts) and restore retries=3
+gradle-wrapper version:
+    ./gradlew wrapper --gradle-version {{ version }}
+    ./gradlew wrapper --gradle-version {{ version }}
+    perl -pi -e 's/^retries=.*/retries=3/' gradle/wrapper/gradle-wrapper.properties
+    @grep -q '^retries=3$' gradle/wrapper/gradle-wrapper.properties || { echo "FAIL: retries not restored"; exit 1; }
+    @echo "gradle-wrapper: $(./gradlew --version | awk '/^Gradle /{print $2}'), retries=3"
+
+# Clear phantom ERESOLVE after coordinated Angular bumps and re-resolve (see docs/project-lore.md)
+npm-relock:
+    rm -rf node_modules package-lock.json
+    ./gradlew npmInstall
+    @echo "npm-relock: ok"
 
 # Clean build outputs
 clean:

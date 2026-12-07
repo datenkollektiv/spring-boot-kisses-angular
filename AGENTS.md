@@ -5,11 +5,11 @@
 
 ## Project Overview
 
-A minimal example integrating a **Spring Boot 4.1** backend (Java 21) with an
+A minimal example integrating a **Spring Boot 4.2** backend (Java 21) with an
 **Angular 22** frontend, compiled into a single runnable JAR. The backend exposes
 one REST endpoint; the frontend displays the build version. Everything is built
 through Gradle — no local Node.js needed (the `com.github.node-gradle.node` plugin
-downloads Node 24.22.2).
+downloads Node 24.23.0).
 
 ## Architecture
 
@@ -67,7 +67,7 @@ just lock       # refresh gradle.lockfile after any Java dependency change
   resolvable project configuration to the committed `gradle.lockfile` (buildscript/plugin
   classpath is not locked). It exists so OSV-Scanner can see the JVM classpath. Default lock
   mode: any change to a resolved version (Spring Boot or dependency-management plugin bump,
-  `junit-bom`, the `dependencies` block) fails resolution until `just lock` rewrites the file.
+  the `dependencies` block) fails resolution until `just lock` rewrites the file.
   Each lockfile line names its configurations — a line with `runtimeClasspath` ships in the JAR;
   any other line (compile-only annotations, `test*`-only) does not.
   OSV-Scanner drops that list, so scope must be read from the lockfile, not from OSV output.
@@ -132,4 +132,4 @@ Content here...
 - `justfile` — task runner (canonical command set)
 - `src/app/appVersion.service.ts`, `src/app/appVersion.component.ts` — the entire frontend behaviour
 - `src/main/java/.../AppVersionController.java` — the entire backend behaviour
-- `maintenance-plan.md` — maintenance workbook; `audit/` holds the audit protocols
+- `maintenance-plan.md` — maintenance workbook; the git-ignored `var/audit/` holds the audit protocols

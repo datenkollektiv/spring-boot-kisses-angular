@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Add a Spring Boot smoke test for `/server/version`.
 - Add a dedicated `printVersion` Gradle task so CI can read the project version without grepping `gradlew properties` output.
 - Add a frontend unit test suite using Vitest via the `@angular/build:unit-test` builder (Node + jsdom), covering `AppVersionService` (happy path, no-retry-on-`4xx`, retry-on-`5xx`) and `AppVersionComponent` (loading, loaded, and error states). Run with `just test-ui` / `just test-all` (or `./gradlew ngTest`); wired into Gradle `check` so `./gradlew build` runs it alongside the JUnit smoke test.
+- Add `just gradle-wrapper <version>`, which runs the wrapper task twice and restores `retries=3`.
+- Add `just npm-relock`, which re-resolves `package-lock.json` from scratch, and `just lock-check`, which fails if `gradle.lockfile` drifts; `just lock` now prints the lockfile diff stat.
+- Add `just secrets-edit` for the SOPS-encrypted `shared-secrets/secrets.env`.
 
 ### Changed
 
@@ -40,9 +43,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Upload the nightly JAR under a static, version-independent `spring-boot-kisses-angular-nightly.jar` (discovered dynamically, excluding the `-plain.jar`) so repeated runs against the fixed `nightly` tag cleanly replace the single artifact instead of accumulating stale version-named JARs; the build version is surfaced in the release body instead.
 - Decouple the `package.json` version from the project release version by pinning it to `0.0.0-private`; the source of truth is `build.gradle` `version` (consumed by Jib tags, the JAR name, and CI release naming).
 - Drop the `src/environments/*.ts` files, the `angular.json` `fileReplacements` block, and the `enableProdMode()` call in `src/main.ts`; Angular 21 production mode is implied by `ng build --configuration=production` via the optimization toolchain, so the single-boolean scaffold added no behaviour.
+- Bump the toolchain baseline in the 2026-12-07 quarterly maintenance cycle: Spring Boot `4.1.2` → `4.2.0` (Spring Framework `7.1.0`, JUnit `6.1.3`), Gradle `9.9.0` → `9.9.3`, Node.js `24.22.2` → `24.23.0`, Jib `3.5.4` → `3.5.5`, and the OWASP `dependency-check` plugin `12.2.2` → `13.0.0`.
+- Upgrade Angular to the `22.3` train (runtime packages and `@angular/compiler-cli` `22.3.2`, `@angular/build` / `@angular/cli` `22.3.0`) and `tslib` to `2.9.1`; TypeScript stays at `6.0.3` (Angular 22.3 still requires `>=6.0 <6.1`).
+- Upgrade Vitest from `4.1.12` to `5.1.2` and jsdom from `29.1.1` to `31.0.1`; `@angular/build` 22.3 supports Vitest 5, and no spec changes were needed.
+- Migrate the backend smoke test from `TestRestTemplate`, which Spring Boot 4.2 deprecates for removal, to `RestTestClient`, and drop the no-longer-needed `spring-boot-restclient` test dependency.
+- `just owasp` reads `NVD_API_KEY` from the environment or from the SOPS-encrypted, git-ignored `shared-secrets/secrets.env`; `scripts/owasp-check.sh` now refuses to run without a key.
+- Disable the OWASP Sonatype OSS Index analyzer explicitly: it now requires a Sonatype Guide token, which the project does not hold yet; NVD remains the vulnerability source.
+
+### Removed
+
+- Remove the OWASP suppression for `CVE-2025-68161` on `log4j-api`; it no longer matches anything, and `log4j-api` 2.26.1 scans clean without it.
+- Remove the `org.junit:junit-bom:6.1.0` platform pin. It never took effect: the Spring dependency-management plugin enforced Boot's managed JUnit (`6.0.3` under Boot 4.1), and under Boot 4.2 the managed `6.1.3` is newer anyway.
 
 ### Fixed
 
+- Fix the OWASP scan silently covering zero dependencies: `runtimeClasspath` extends Spring Boot's `testAndDevelopmentOnly`, so dependency-check classified it as a test configuration and skipped it, reporting `Found 0 vulnerabilities` over an empty set. The scan now targets `productionRuntimeClasspath` (39 dependencies, the boot JAR's contents).
+- Harden `scripts/owasp-check.sh`: read the report from `build/reports/dependency-check/` (the OWASP 13 default, now pinned via `outputDirectory`), always rerun the task, count only unsuppressed CVEs from the JSON report, fail when 0 dependencies were scanned, and stop aborting under `pipefail` when the report contains no CVE IDs.
 - Scope OWASP Dependency-Check to the deployed Java runtime classpath and disable analyzers that are noisy for this project.
 - Guard `BuildProperties#getTime()` against `null` in `AppVersionController` to avoid a `NullPointerException` when build metadata is incomplete.
 - Disable the OWASP `NodePackageAnalyzer` (`nodeEnabled = false`) so OWASP no longer duplicates `npm audit` coverage by scanning `node_modules`.
