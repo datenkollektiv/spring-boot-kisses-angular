@@ -3,16 +3,16 @@ plugins {
     id 'io.spring.dependency-management' version '1.1.7'
 
     // https://plugins.gradle.org/plugin/org.springframework.boot
-    id 'org.springframework.boot' version '4.1.2'
+    id 'org.springframework.boot' version '4.2.0'
 
     // https://plugins.gradle.org/plugin/com.github.node-gradle.node
     id "com.github.node-gradle.node" version "7.1.0"
 
     // https://plugins.gradle.org/plugin/com.google.cloud.tools.jib
-    id "com.google.cloud.tools.jib" version "3.5.4"
+    id "com.google.cloud.tools.jib" version "3.5.5"
 
     // https://plugins.gradle.org/plugin/org.owasp.dependencycheck
-    id "org.owasp.dependencycheck" version "12.2.2"
+    id "org.owasp.dependencycheck" version "13.0.0"
 }
 
 apply plugin: 'java'
@@ -56,12 +56,8 @@ springBoot {
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-web")
 
-    testImplementation(platform('org.junit:junit-bom:6.1.0'))
     testImplementation('org.junit.jupiter:junit-jupiter')
     testImplementation('org.springframework.boot:spring-boot-starter-test')
-    // Provides org.springframework.boot.restclient.RestTemplateBuilder used during
-    // Spring Boot 4 auto-configuration type deduction at test context load time.
-    testImplementation('org.springframework.boot:spring-boot-restclient')
     testImplementation('org.springframework.boot:spring-boot-resttestclient')
 }
 
@@ -78,7 +74,7 @@ node {
     // Angular build is reproducible and CI uses the exact same Node/npm as local
     // builds — there is no separate setup-node step in the GitHub Actions workflows.
     // https://nodejs.org/en/docs
-    version = '24.22.2'
+    version = '24.23.0'
     download = true
 }
 
@@ -168,20 +164,31 @@ jib {
 }
 
 dependencyCheck {
+    // Pinned explicitly: plugin 13.0.0 moved the default from build/reports to
+    // build/reports/dependency-check, which scripts/owasp-check.sh reads.
+    outputDirectory = layout.buildDirectory.dir('reports/dependency-check')
     formats = ['JSON', 'HTML']
     suppressionFile = 'owasp-suppressions.xml'
-    scanConfigurations = ['runtimeClasspath']
+    // productionRuntimeClasspath is exactly what ships in the boot JAR. Do not scan
+    // runtimeClasspath: it extends Spring Boot's testAndDevelopmentOnly, so the plugin
+    // classifies it as a test configuration and silently skips it (0 dependencies scanned).
+    scanConfigurations = ['productionRuntimeClasspath']
     analyzers {
         assemblyEnabled = false
         centralEnabled = false
         // Frontend npm dependencies are covered by `./gradlew npmAudit` (npm audit --omit=dev).
-        // OWASP is scoped to the Java runtime classpath only — these two flags stop the on-disk
-        // NodePackageAnalyzer and the OSS Index lookup from duplicating that coverage.
+        // OWASP is scoped to the Java production classpath only — these two flags stop the
+        // on-disk NodePackageAnalyzer and the npm audit lookup from duplicating that coverage.
         nodeAuditEnabled = false
         nodeEnabled = false
         archiveEnabled = false
         jarEnabled = true
         kev {
+            enabled = false
+        }
+        // Sonatype OSS Index now requires a Sonatype Guide token; off until one is wired
+        // through shared-secrets/secrets.env. NVD remains the vulnerability source.
+        ossIndex {
             enabled = false
         }
     }

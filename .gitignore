@@ -14,7 +14,12 @@ CLAUDE.md
 MEMORY.md
 docs/project-lore.md
 .claude/
-archive/
-audit/
-security/
-tmp/
+
+# machine-local records: audit and maintenance reports (var/audit), archive,
+# security reviews, scratch (var/tmp), wrap-up note and runbook
+/var/
+
+# secrets (SOPS + age): shared-secrets/ is SOPS-encrypted but stays local,
+# because this repository is public; so does the SOPS config
+shared-secrets/
+.sops.yaml
